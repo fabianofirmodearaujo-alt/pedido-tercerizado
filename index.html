@@ -252,7 +252,13 @@ dialog::backdrop{background:rgba(26,45,107,.45)}
 .hrow b{display:block;font-family:Montserrat,sans-serif;font-weight:700;font-size:.86rem;color:var(--azul)}
 .hrow div span{color:var(--cinza);font-size:.95rem}
 
-/* fotos do pedido: miniaturas em grade; a foto abre numa janela */
+/* fotos do pedido, por etapa: retirada, devolução e outras; a foto abre numa janela */
+.fgrp{margin-top:14px}
+.fgrp:first-child{margin-top:2px}
+.fgh{display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--laranja);padding-bottom:5px;margin-bottom:8px}
+.fgh h3{margin:0;font-family:Montserrat,sans-serif;font-weight:700;font-size:.72rem;color:var(--azul);text-transform:uppercase;letter-spacing:.3px}
+.fgh .fgn{font-family:Montserrat,sans-serif;font-weight:700;font-size:.72rem;color:var(--cinza)}
+.fgh .w{margin-left:auto}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
 .fgrid:empty{display:none}
 .ft{position:relative;border:1.5px solid var(--borda);border-radius:8px;overflow:hidden;background:#fff;padding:0;cursor:pointer;aspect-ratio:1}
@@ -354,9 +360,9 @@ dialog::backdrop{background:rgba(26,45,107,.45)}
         <div id="m_grid"></div>
       </div></section>
 
-      <section class="card" id="f_card"><div class="card-header"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><h2>Fotos do pedido</h2><span class="badge" id="f_n" hidden></span><span class="w acts"><button type="button" class="btn btn-outline btn-sm" data-a="fotoadd"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Anexar fotos</button></span></div><div class="card-body">
+      <section class="card" id="f_card"><div class="card-header"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><h2>Fotos do pedido</h2><span class="badge" id="f_n" hidden></span></div><div class="card-body">
         <p class="nota" id="f_note" style="margin:0 0 10px" hidden></p>
-        <div class="fgrid" id="f_grid"></div>
+        <div id="f_grupos"></div>
       </div></section>
     </form>
     <aside class="eprev"><section class="card" style="margin:0"><div class="card-header"><svg class="i" aria-hidden="true"><use href="#i-file-lines"/></svg><h2>Guia de pedido</h2><span class="badge" id="g_pg"></span></div><div class="paper" id="g_prev" aria-label="Prévia da guia de pedido"></div></section></aside>
@@ -434,7 +440,7 @@ dialog::backdrop{background:rgba(26,45,107,.45)}
     </div>
     <div class="dhead"><span>Material</span><span class="num">Falta</span><span>Devolvido agora</span></div>
     <div id="d_its"></div>
-    <div style="margin-top:12px"><button type="button" class="btn btn-outline btn-sm" data-a="devall">Devolver tudo</button></div>
+    <div class="lma" style="margin-top:12px"><button type="button" class="btn btn-outline btn-sm" data-a="devall">Devolver tudo</button><button type="button" class="btn btn-outline btn-sm" data-a="fotoadd" data-et="devolucao"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Anexar fotos da devolução</button></div>
     <div class="resta" id="d_resta" hidden><p class="nota" id="d_resta_t"></p><div class="fld"><label for="d_novo">Nova data de devolução do que ficou (opcional)</label><input id="d_novo" type="date"></div></div>
     <p class="err" id="d_err" role="alert"></p>
   </div>
@@ -504,7 +510,7 @@ const stOf=p=>ST[stI(p.status)].k;
 const CLAUDE=!!(window.claude&&typeof window.claude.use==='function');   /* dentro do Claude a página usa o banco dela; fora dele (site), o Supabase */
 const SB=window.__PED_SB||null;
 let S=null,sb=null,dl=null,canW=true,F=[],M=[],P=[],okF=false,okM=false,okP=false,view='quadro',flt={q:'',forn:''},showAll=false;
-let cur=null,edKey='',gridSig='',saveT=0,chain=Promise.resolve(),autoLocal='',fornCb=null,dragId='',tT=0,rafG=0,cfP=false,dvCtx=null,dvhId='',dvAll=false,instEv=null,FT=[],ftOff=null,ftPid='',ftSel='',ftBusy=0,ftErr='';
+let cur=null,edKey='',gridSig='',saveT=0,chain=Promise.resolve(),autoLocal='',fornCb=null,dragId='',tT=0,rafG=0,cfP=false,dvCtx=null,dvhId='',dvAll=false,instEv=null,FT=[],ftOff=null,ftPid='',ftSel='',ftBusy=0,ftErr='',ftEt='',ftAlvo='',ftUpEt='';
 
 /* ---------- cadastros ---------- */
 const fOf=id=>F.find(f=>f.id===id)||null;
@@ -960,7 +966,10 @@ function guiaDev(id){
   m.tipo='dev';m.obs='';baixar(m);
 }
 
-/* ---------- fotos do pedido: ficam no banco, penduradas no pedido ---------- */
+/* ---------- fotos do pedido: ficam no banco, penduradas no pedido, separadas por etapa ---------- */
+const ETAPAS=[['retirada','RETIRADA DO MATERIAL'],['devolucao','DEVOLUÇÃO'],['','OUTRAS FOTOS']];
+const etDe=f=>f&&(f.etapa==='retirada'||f.etapa==='devolucao')?f.etapa:'';
+const etNome=k=>k==='retirada'?'RETIRADA':k==='devolucao'?'DEVOLUÇÃO':'';
 const ftNome=f=>up(String(f&&f.name||'').replace(/\.[^.]+$/,'')).slice(0,60)||'FOTO';
 /* encolhe a foto para caber no banco: no máximo 1400px no maior lado, em JPG */
 function encolhe(f){return new Promise((ok,er)=>{
@@ -988,37 +997,46 @@ function ftSync(){
     x=>{if(ftPid!==pid)return;ftErr='Não consegui carregar as fotos. Recarregue a página.';rFotos()});
 }
 function rFotos(){
-  const n=$('#f_n'),g=$('#f_grid'),note=$('#f_note');
+  const n=$('#f_n'),g=$('#f_grupos'),note=$('#f_note');
   n.hidden=!FT.length;n.textContent=FT.length;
   if(!cur){g.innerHTML='';note.hidden=true;return}
   const msg=ftErr?ftErr:!S||canW===false?'':!cur.id?'As fotos entram junto com o pedido: preencha alguma coisa (fornecedor, evento ou material) e elas já podem ser anexadas.':'';
   note.hidden=!msg;note.textContent=msg;
-  g.innerHTML=FT.map(f=>`<button type="button" class="ft" data-a="fotover" data-id="${esc(f.id)}" aria-label="Ver a foto ${esc(f.nome||'')}"><img src="${esc(f.dataUrl||'')}" alt="" loading="lazy"></button>`).join('')+(ftBusy?`<span class="ft envio">Enviando ${pl(ftBusy,'foto','fotos')}…</span>`:'');
+  const mini=f=>`<button type="button" class="ft" data-a="fotover" data-id="${esc(f.id)}" aria-label="Ver a foto ${esc(f.nome||'')}"><img src="${esc(f.dataUrl||'')}" alt="" loading="lazy"></button>`;
+  g.innerHTML=ETAPAS.map(([k,lab])=>{
+    const xs=FT.filter(f=>etDe(f)===k),envio=ftBusy&&ftUpEt===k?`<span class="ft envio">Enviando ${pl(ftBusy,'foto','fotos')}…</span>`:'';
+    return `<div class="fgrp"><div class="fgh"><h3>${lab}</h3><span class="fgn">${xs.length?pl(xs.length,'foto','fotos'):''}</span><span class="w"><button type="button" class="btn btn-outline btn-sm" data-a="fotoadd" data-et="${k}">${ic('camera')}Anexar</button></span></div><div class="fgrid">${xs.map(mini).join('')+envio}</div></div>`;
+  }).join('');
 }
-async function fotoAdd(){
-  if(!cur)return;
+async function fotoAdd(et,pid){
   if(!S||canW===false){toast('Você está só com acesso de leitura.');return}
-  if(!cur.id){await salvarAntes()}
-  if(!cur||!cur.id){toast('Preencha alguma coisa do pedido primeiro (fornecedor, evento ou material); aí dá para anexar as fotos.');return}
-  ftSync();$('#f_in').click();
+  if(!pid){
+    if(!cur)return;
+    if(!cur.id){await salvarAntes()}
+    if(!cur||!cur.id){toast('Preencha alguma coisa do pedido primeiro (fornecedor, evento ou material); aí dá para anexar as fotos.');return}
+    pid=cur.id;
+  }
+  ftEt=et||'';ftAlvo=pid;ftSync();$('#f_in').click();
 }
 async function fotoEntra(files){
-  const pid=cur&&cur.id;if(!pid||!files.length)return;
+  const pid=ftAlvo||(cur&&cur.id),et=ftEt;ftAlvo='';ftEt='';ftUpEt=et;
+  if(!pid||!files.length)return;
   let ok=0,ruim='';
   for(const f of files.slice(0,20)){
     ftBusy++;rFotos();
-    try{const d=await encolhe(f);await S.fGrava(pid,S.novoId(),{nome:ftNome(f),dataUrl:d,criadoEm:new Date().toISOString()});ok++}
+    try{const d=await encolhe(f);await S.fGrava(pid,S.novoId(),{nome:ftNome(f),etapa:et,dataUrl:d,criadoEm:new Date().toISOString()});ok++}
     catch(x){ruim=x&&x.decode?'não consegui ler "'+String(f.name||'').slice(0,40)+'" (manda em JPG ou PNG)':x&&x.grande?'"'+String(f.name||'').slice(0,40)+'" ficou grande demais':msgErr(x);roCheck(x)}
     finally{ftBusy--;rFotos()}
   }
-  if(ok&&ruim)toast(pl(ok,'foto anexada','fotos anexadas')+', mas '+ruim+'.');
-  else if(ok)toast(pl(ok,'foto anexada ao pedido','fotos anexadas ao pedido')+'.');
+  const onde=et?' em '+etNome(et):' ao pedido';
+  if(ok&&ruim)toast(pl(ok,'foto anexada','fotos anexadas')+onde+', mas '+ruim+'.');
+  else if(ok)toast(pl(ok,'foto anexada','fotos anexadas')+onde+'.');
   else if(ruim)toast('Nenhuma foto entrou: '+ruim+'.');
 }
 function rFoto(){
   const f=FT.find(x=>x.id===ftSel);if(!f)return false;
   $('#dFotoT').textContent=f.nome||'FOTO';$('#v_img').src=f.dataUrl||'';
-  $('#v_meta').textContent=f.criadoEm?'Anexada em '+br(String(f.criadoEm).slice(0,10)):'';
+  $('#v_meta').textContent=[etNome(etDe(f)),f.criadoEm?'Anexada em '+br(String(f.criadoEm).slice(0,10)):''].filter(Boolean).join(' · ');
   return true;
 }
 function fotoVer(id){ftSel=id;if(rFoto())$('#dFoto').showModal()}
@@ -1094,7 +1112,7 @@ document.addEventListener('click',e=>{
   else if(a==='devall'){if(dvCtx){dvCtx.rows.forEach((r,i)=>{$('#dq'+i).value=fi(r.falta)});dvResta()}}
   else if(a==='maisdv'){dvAll=true;rDev()}
   else if(a==='instalar')instalar();
-  else if(a==='fotoadd')fotoAdd();else if(a==='fotover')fotoVer(id);else if(a==='fotodel')fotoDel();else if(a==='fotobaixa')fotoBaixa();
+  else if(a==='fotoadd')fotoAdd(b.dataset.et||'',b.closest('#dDev')&&dvCtx?dvCtx.id:'');else if(a==='fotover')fotoVer(id);else if(a==='fotodel')fotoDel();else if(a==='fotobaixa')fotoBaixa();
   else if(a==='avulso'&&cur){cur.av.push({nome:'',un:'PÇ',qtd:0});rAv();$$('#m_av .an').pop().focus()}
   else if(a==='rmav'&&cur){cur.av.splice(Number(b.dataset.i),1);rAv();soma();touch()}
 });
